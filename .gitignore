@@ -56,3 +56,5 @@ coverage/
 # 🤖 Vibe Coding / AI Context
 # If you use a context file for Antigravity/Cursor that is too large or contains private info
 # .cursorrules (Usually you WANT to commit this, but ignore if it has secrets)
+
+tsconfig.tsbuildinfo
