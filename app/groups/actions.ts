@@ -23,7 +23,7 @@ export async function createGroup(formData: FormData) {
     let memberIds: string[] = [];
     try {
         memberIds = JSON.parse(membersJson);
-    } catch (e) {
+    } catch {
         return { error: "Invalid members data" };
     }
 
@@ -67,7 +67,7 @@ export async function createGroup(formData: FormData) {
 
     if (membersError) {
         console.error("Error adding members:", membersError);
-        // Should probably delete the group if members fail, but for now just return error
+        await supabase.from("groups").delete().eq("id", group.id);
         return { error: "Failed to add members" };
     }
 
@@ -111,14 +111,14 @@ export async function updateGroupName(groupId: string, newName: string) {
 
 export async function deleteGroup(groupId: string) {
     const supabase = await createClient();
-
-    // RLS should handle permission (only creator should delete?)
-    // If not, we should enforce it here.
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error("Unauthorized");
 
     const { error } = await supabase
         .from("groups")
         .delete()
-        .eq("id", groupId);
+        .eq("id", groupId)
+        .eq("created_by", user.id);
 
     if (error) {
         console.error("Error deleting group:", error);

@@ -24,6 +24,28 @@ export interface AnalyticsPayload {
     weekly: WeeklyData[];
 }
 
+interface PartyProfile {
+    id: string;
+    username: string | null;
+}
+
+interface AnalyticsTransactionRow {
+    id: string;
+    amount: number | string;
+    description: string | null;
+    status: string;
+    created_at: string;
+    payer_id: string | null;
+    borrower_id: string | null;
+    payer: PartyProfile | PartyProfile[] | null;
+    borrower: PartyProfile | PartyProfile[] | null;
+}
+
+function unwrapParty(party: PartyProfile | PartyProfile[] | null): PartyProfile | null {
+    if (!party) return null;
+    return Array.isArray(party) ? (party[0] ?? null) : party;
+}
+
 // Simple helper to derive category from description
 function deriveCategory(desc: string | null): string {
     if (!desc) return "Other";
@@ -101,13 +123,12 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload | null> {
         weeklyMap[label] = 0;
     }
 
-    transactions.forEach((t) => {
+    (transactions as AnalyticsTransactionRow[]).forEach((t) => {
         const amount = Number(t.amount);
         const isPayer = t.payer_id === user.id;
         const isBorrower = t.borrower_id === user.id;
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const otherParty = isPayer ? (t.borrower as any) : (t.payer as any);
+        const otherParty = unwrapParty(isPayer ? t.borrower : t.payer);
         const friendId = otherParty?.id;
         const friendName = otherParty?.username || "Unknown";
 
@@ -115,15 +136,10 @@ export async function getAnalyticsData(): Promise<AnalyticsPayload | null> {
         // Or if I paid for a group expense, part of it is my consumption (not tracked neatly in our DB, we track I/O).
         // Let's use "I am the borrower" to represent "Money I spent/owed".
         if (isBorrower) {
-            const rawDesc = t.description?.trim() || "Unknown";
-            const lowerDesc = rawDesc.toLowerCase();
+            const cat = deriveCategory(t.description);
 
             // Filter out smokes
-            const isSmokes = lowerDesc.includes("puff") || lowerDesc.includes("smoke") || lowerDesc.includes("cig");
-
-            if (!isSmokes) {
-                // Normalize string (Capitalize first letter)
-                const cat = rawDesc.charAt(0).toUpperCase() + lowerDesc.slice(1);
+            if (cat !== "Smokes") {
                 categoryMap[cat] = (categoryMap[cat] || 0) + amount;
 
                 // Find matching week bucket

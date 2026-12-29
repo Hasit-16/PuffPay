@@ -3,7 +3,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Check, X, Bell } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { settleAllTransactions, approveAllSettlements, rejectAllSettlements } from "../actions";
+import { approveAllSettlements, rejectAllSettlements } from "../actions";
 import { redirect } from "next/navigation";
 import SettleButton from "@/components/settle/SettleButton";
 
@@ -75,9 +75,6 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
     const isOwed = balance > 0;
     const isDebt = balance < 0;
     const absBalance = Math.abs(balance);
-
-    // Use the imported action, binding the friendId
-    const settleAction = settleAllTransactions.bind(null, friendId);
 
     return (
         <div className="min-h-screen pb-20">

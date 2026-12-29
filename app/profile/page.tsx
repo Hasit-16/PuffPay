@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { User, Camera, LogOut, Bell, BellOff } from "lucide-react";
+import { User, Camera, LogOut, Bell } from "lucide-react";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import {
     AlertDialog,
@@ -42,7 +42,7 @@ export default function ProfilePage() {
     useEffect(() => {
         getProfile().then((data) => {
             if (data) {
-                setUser(data as any);
+                setUser(data as { id: string; username: string | null; avatar_url: string | null; email?: string });
                 setUsername(data.username || "");
                 setAvatarUrl(data.avatar_url || "");
             }
@@ -77,8 +77,9 @@ export default function ProfilePage() {
 
             setAvatarUrl(publicUrl);
             toast.success("Image uploaded! Don't forget to save changes.");
-        } catch (error: any) {
-            toast.error("Error uploading avatar: " + error.message);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast.error("Error uploading avatar: " + message);
         } finally {
             setUploading(false);
         }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 const GREETINGS = [
     "Welcome back,",
@@ -11,13 +11,15 @@ const GREETINGS = [
     "Nice to see you,"
 ];
 
-export default function DashboardGreeting({ username }: { username: string }) {
-    const [greeting, setGreeting] = useState("Welcome back,");
+const emptySubscribe = () => () => {};
+const clientGreeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
 
-    useEffect(() => {
-        const randomGreeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
-        setGreeting(randomGreeting);
-    }, []);
+export default function DashboardGreeting({ username }: { username: string }) {
+    const greeting = useSyncExternalStore(
+        emptySubscribe,
+        () => clientGreeting,
+        () => "Welcome back,"
+    );
 
     return (
         <div className="flex flex-col mb-6">

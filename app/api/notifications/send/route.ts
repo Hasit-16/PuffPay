@@ -1,86 +1,72 @@
+import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import webpush from "web-push";
+import { createClient } from "@/lib/supabase/server";
+import { sendPushNotification } from "@/lib/notifications";
+
+interface SendNotificationBody {
+    targetUserId?: unknown;
+    title?: unknown;
+    body?: unknown;
+    data?: unknown;
+}
+
+function isValidInternalSecret(provided: string | null, expected: string | undefined): boolean {
+    if (!expected || !provided) return false;
+    const providedBuf = Buffer.from(provided);
+    const expectedBuf = Buffer.from(expected);
+    if (providedBuf.length !== expectedBuf.length) return false;
+    return timingSafeEqual(providedBuf, expectedBuf);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export async function POST(req: Request) {
     try {
-        // Initialize VAPID
-        webpush.setVapidDetails(
-            process.env.VAPID_SUBJECT || "mailto:admin@puffpay.com",
-            process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-            process.env.VAPID_PRIVATE_KEY!
-        );
+        const internalSecret = process.env.INTERNAL_API_SECRET;
+        const providedSecret = req.headers.get("x-internal-secret");
+        const hasValidSecret = isValidInternalSecret(providedSecret, internalSecret);
 
-        const { targetUserId, title, body, data } = await req.json();
+        if (!hasValidSecret) {
+            const supabase = await createClient();
+            const {
+                data: { user },
+            } = await supabase.auth.getUser();
 
-        if (!targetUserId || !title) {
+            if (!user) {
+                return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+            }
+        }
+
+        const rawBody = (await req.json()) as SendNotificationBody;
+        const { targetUserId, title, body, data } = rawBody;
+
+        if (
+            typeof targetUserId !== "string" ||
+            targetUserId.length === 0 ||
+            typeof title !== "string" ||
+            title.length === 0
+        ) {
             return NextResponse.json({ error: "Missing target userId or title" }, { status: 400 });
         }
 
-        const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.SUPABASE_SERVICE_ROLE_KEY!
+        const result = await sendPushNotification(
+            targetUserId,
+            title,
+            typeof body === "string" ? body : "",
+            isRecord(data) ? data : undefined
         );
 
-        // Fetch user subscriptions
-        const { data: subscriptions, error } = await supabase
-            .from("push_subscriptions")
-            .select("*")
-            .eq("user_id", targetUserId);
-
-        if (error) {
-            console.error("DB Error fetching subscriptions:", error);
-            return NextResponse.json({ error: "Failed to fetch subscriptions" }, { status: 500 });
+        if (!result.success) {
+            return NextResponse.json(
+                { error: result.error || "Failed to send notification" },
+                { status: 500 }
+            );
         }
 
-        if (!subscriptions || subscriptions.length === 0) {
-            return NextResponse.json({ success: true, message: "User has no active subscriptions." });
-        }
-
-        const payload = JSON.stringify({
-            title,
-            body,
-            data: data || {},
-        });
-
-        // ==========================================
-        // 🚨 ADDED: HIGH URGENCY OPTIONS FOR ANDROID
-        // ==========================================
-        const pushOptions = {
-            TTL: 60 * 60 * 24, // Time to Live: Keeps the message alive for 24 hours if the phone is off
-            headers: {
-                "Urgency": "high" // <-- This MUST be inside a 'headers' object!
-            }
-        };
-
-        // Send push to all active user devices
-        const pushPromises = subscriptions.map(async (sub) => {
-            try {
-                const pushSubscription = {
-                    endpoint: sub.endpoint,
-                    keys: {
-                        p256dh: sub.p256dh,
-                        auth: sub.auth,
-                    },
-                };
-
-                // 🚨 ADDED: Pass the pushOptions as the third argument here
-                await webpush.sendNotification(pushSubscription, payload, pushOptions);
-
-            } catch (err: any) {
-                if (err.statusCode === 404 || err.statusCode === 410) {
-                    // Subscription has expired or is no longer valid, clean it up
-                    await supabase.from("push_subscriptions").delete().eq("id", sub.id);
-                } else {
-                    console.error("Error sending push to subscription:", err);
-                }
-            }
-        });
-
-        await Promise.allSettled(pushPromises);
-
-        return NextResponse.json({ success: true, count: subscriptions.length });
-    } catch (error: any) {
+        return NextResponse.json(result);
+    } catch (error: unknown) {
         console.error("Error in POST /api/notifications/send:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }

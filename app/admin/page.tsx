@@ -22,6 +22,23 @@ export default async function AdminDashboard() {
         redirect("/login");
     }
 
+    const allowedEmails = (process.env.ADMIN_EMAILS || "")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+    const allowedUserIds = (process.env.ADMIN_USER_IDS || "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+
+    const userEmail = user.email?.toLowerCase();
+    const isAllowedByEmail = Boolean(userEmail && allowedEmails.includes(userEmail));
+    const isAllowedById = allowedUserIds.includes(user.id);
+
+    if (!isAllowedByEmail && !isAllowedById) {
+        redirect("/dashboard");
+    }
+
     // 2. 🚨 Admin Data Client (Bypasses RLS to see all users' data)
     const cookieStore = await cookies();
     const supabaseAdmin = createServerClient(

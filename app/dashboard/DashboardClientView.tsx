@@ -1,34 +1,31 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
-import Link from "next/link";
+import { useState, useMemo, useSyncExternalStore } from "react";
 import DashboardControls from "@/components/dashboard/DashboardControls";
 import FriendRow from "@/components/dashboard/FriendRow";
 import { FriendWithBalance } from "./actions";
-import { Card, CardContent } from "@/components/ui/card";
-import { UserPlus } from "lucide-react";
 
 interface DashboardClientViewProps {
     initialFriends: FriendWithBalance[];
 }
 
+const emptySubscribe = () => () => {};
+const getStoredHideFavorites = () => localStorage.getItem('puffpay_hide_favorites') === 'true';
+
 export default function DashboardClientView({ initialFriends }: DashboardClientViewProps) {
-    const [hideFavorites, setHideFavorites] = useState(false);
+    const [overrideHideFavorites, setOverrideHideFavorites] = useState<boolean | null>(null);
+    const storedHideFavorites = useSyncExternalStore(
+        emptySubscribe,
+        getStoredHideFavorites,
+        () => false
+    );
+    const hideFavorites = overrideHideFavorites ?? storedHideFavorites;
     const [sortOption, setSortOption] = useState("newest");
 
-    useEffect(() => {
-        const saved = localStorage.getItem('puffpay_hide_favorites');
-        if (saved !== null) {
-            setHideFavorites(saved === 'true');
-        }
-    }, []);
-
     const handleToggleFavorites = () => {
-        setHideFavorites(prev => {
-            const newState = !prev;
-            localStorage.setItem('puffpay_hide_favorites', String(newState));
-            return newState;
-        });
+        const newState = !hideFavorites;
+        setOverrideHideFavorites(newState);
+        localStorage.setItem('puffpay_hide_favorites', String(newState));
     };
 
     const filteredAndSortedFriends = useMemo(() => {

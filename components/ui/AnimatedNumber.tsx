@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface AnimatedNumberProps {
     value: number;
@@ -10,10 +10,12 @@ interface AnimatedNumberProps {
 
 export default function AnimatedNumber({ value, duration = 500, format }: AnimatedNumberProps) {
     const [displayValue, setDisplayValue] = useState(0);
+    const displayValueRef = useRef(0);
 
     useEffect(() => {
         let startTimestamp: number | null = null;
-        const startValue = displayValue;
+        let animationFrameId: number;
+        const startValue = displayValueRef.current;
         const endValue = value;
         const difference = endValue - startValue;
 
@@ -28,16 +30,19 @@ export default function AnimatedNumber({ value, duration = 500, format }: Animat
             const easeOutProgress = 1 - (1 - percentage) * (1 - percentage);
 
             const currentVal = startValue + (difference * easeOutProgress);
+            displayValueRef.current = currentVal;
             setDisplayValue(currentVal);
 
             if (progress < duration) {
-                requestAnimationFrame(animate);
+                animationFrameId = requestAnimationFrame(animate);
             } else {
+                displayValueRef.current = endValue;
                 setDisplayValue(endValue);
             }
         };
 
-        requestAnimationFrame(animate);
+        animationFrameId = requestAnimationFrame(animate);
+        return () => cancelAnimationFrame(animationFrameId);
     }, [value, duration]);
 
     if (format) {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Plus, Check } from "lucide-react";
+import { ArrowLeft, Plus, Check } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ export default function CreateGroupPage() {
 
     useEffect(() => {
         getMyFriends().then((data) => {
-            setFriends(data as any);
+            setFriends(data as Friend[]);
             setLoading(false);
         });
     }, []);

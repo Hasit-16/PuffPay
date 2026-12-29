@@ -4,7 +4,6 @@ import { useEffect, useState, useMemo } from "react";
 import { motion, useAnimation, PanInfo } from "framer-motion";
 import TopBar from "@/components/layout/TopBar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +30,8 @@ type Friend = {
 function IncomingRequestRow({ req, onAccept, onReject }: { req: Request, onAccept: (id: string) => void, onReject: (id: string) => void }) {
     const controls = useAnimation();
 
-    const handleDragEnd = (event: any, info: PanInfo) => {
+    const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+        void _event;
         if (info.offset.x < -80) { // Swipe left: Accept
             onAccept(req.id);
         } else if (info.offset.x > 80) { // Swipe right: Decline
@@ -105,24 +105,39 @@ export default function FriendsPage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [sortBy, setSortBy] = useState<"name-asc" | "name-desc" | "newest">("name-asc");
 
-    useEffect(() => {
-        loadData();
-    }, []);
-
     const loadData = async () => {
-        setLoading(true);
         const [reqs, sent, frnds, grps] = await Promise.all([
             getFriendRequests(),
             getSentRequests(),
             getMyFriends(),
             getMyGroups()
         ]);
-        setRequests(reqs as any);
-        setSentRequests(sent as any);
-        setFriends(frnds as any);
-        setGroups(grps as any);
+        setRequests(reqs as unknown as Request[]);
+        setSentRequests(sent as unknown as SentRequest[]);
+        setFriends(frnds as Friend[]);
+        setGroups(grps as unknown as Group[]);
         setLoading(false);
     };
+
+    useEffect(() => {
+        let active = true;
+        Promise.all([
+            getFriendRequests(),
+            getSentRequests(),
+            getMyFriends(),
+            getMyGroups()
+        ]).then(([reqs, sent, frnds, grps]) => {
+            if (!active) return;
+            setRequests(reqs as unknown as Request[]);
+            setSentRequests(sent as unknown as SentRequest[]);
+            setFriends(frnds as Friend[]);
+            setGroups(grps as unknown as Group[]);
+            setLoading(false);
+        });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const handleAccept = async (id: string) => {
         await acceptFriendRequest(id);
@@ -152,7 +167,7 @@ export default function FriendsPage() {
 
     // Filter & Sort Logic
     const processedFriends = useMemo(() => {
-        let filtered = friends.filter(friend =>
+        const filtered = friends.filter(friend =>
             friend.username?.toLowerCase().includes(searchQuery.toLowerCase())
         );
 
@@ -232,7 +247,7 @@ export default function FriendsPage() {
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                 />
                             </div>
-                            <Select value={sortBy} onValueChange={(v: any) => setSortBy(v)}>
+                            <Select value={sortBy} onValueChange={(v) => setSortBy(v as "name-asc" | "name-desc" | "newest")}>
                                 <SelectTrigger className="w-[140px] bg-white/5 backdrop-blur-md border border-white/10 text-zinc-300 hover:bg-white/10 rounded-2xl">
                                     <div className="flex items-center gap-2">
                                         <SortAsc className="h-4 w-4 text-zinc-400" />

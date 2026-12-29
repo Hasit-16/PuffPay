@@ -1,34 +1,33 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 
+const emptySubscribe = () => () => {};
+
+function getShouldShowBanner() {
+    const bannerDismissed = localStorage.getItem("pushBannerDismissed");
+    const isPushEnabled =
+        "Notification" in window &&
+        Notification.permission === "granted";
+
+    return !bannerDismissed && !isPushEnabled;
+}
+
 export default function NotificationBanner() {
-    const [isVisible, setIsVisible] = useState(false);
-
-    useEffect(() => {
-        // 1. Did they manually dismiss it?
-        const bannerDismissed = localStorage.getItem("pushBannerDismissed");
-
-        // 2. Did they already enable notifications? 
-        // (We check if 'window' exists so Next.js doesn't crash during server-side rendering)
-        const isPushEnabled =
-            typeof window !== "undefined" &&
-            "Notification" in window &&
-            Notification.permission === "granted";
-
-        // If it hasn't been dismissed AND notifications aren't enabled yet, show the banner!
-        if (!bannerDismissed && !isPushEnabled) {
-            setIsVisible(true);
-        }
-    }, []);
+    const [dismissed, setDismissed] = useState(false);
+    const shouldShow = useSyncExternalStore(
+        emptySubscribe,
+        getShouldShowBanner,
+        () => false
+    );
 
     const handleDismiss = () => {
-        setIsVisible(false);
+        setDismissed(true);
         localStorage.setItem("pushBannerDismissed", "true");
     };
 
-    if (!isVisible) return null;
+    if (dismissed || !shouldShow) return null;
 
     return (
         <div className="bg-blue-600/10 border border-blue-500/20 text-blue-100 px-4 py-3 rounded-xl shadow-lg flex justify-between items-center mb-6">

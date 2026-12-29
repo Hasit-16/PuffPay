@@ -1,29 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Share } from "lucide-react";
 
+const emptySubscribe = () => () => {};
+
+function getShouldShowIOSPrompt() {
+    const userAgent = window.navigator.userAgent.toLowerCase();
+    const isIosDevice = /iphone|ipad|ipod/.test(userAgent);
+    const nav = navigator as Navigator & { standalone?: boolean };
+    const inStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean(nav.standalone);
+
+    return isIosDevice && !inStandalone;
+}
+
 export default function IOSInstallPrompt() {
-    const [isIOS, setIsIOS] = useState(false);
-    const [isStandalone, setIsStandalone] = useState(false);
-    const [showPrompt, setShowPrompt] = useState(false);
+    const [dismissed, setDismissed] = useState(false);
+    const shouldShow = useSyncExternalStore(
+        emptySubscribe,
+        getShouldShowIOSPrompt,
+        () => false
+    );
 
-    useEffect(() => {
-        // Run detection on client mount
-        const userAgent = window.navigator.userAgent.toLowerCase();
-        const isIosDevice = /iphone|ipad|ipod/.test(userAgent);
-        const inStandalone = window.matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && (navigator as any).standalone);
-
-        setIsIOS(isIosDevice);
-        setIsStandalone(!!inStandalone);
-
-        // If it's iOS and NOT already installed as an app, show the prompt
-        if (isIosDevice && !inStandalone) {
-            setShowPrompt(true);
-        }
-    }, []);
-
-    if (!showPrompt) return null;
+    if (!shouldShow || dismissed) return null;
 
     return (
         <div className="fixed bottom-0 left-0 right-0 z-[100] w-full p-4 animate-in slide-in-from-bottom-full duration-500 pb-8 rounded-t-3xl bg-white/10 backdrop-blur-xl border-t border-white/20 shadow-[0_-10px_40px_rgba(0,0,0,0.5)]">
@@ -36,7 +37,7 @@ export default function IOSInstallPrompt() {
                     Get the native app experience. Tap the <Share className="w-4 h-4 inline-block mx-1 -mt-1 text-blue-400" /> Share button below and select <strong>&quot;Add to Home Screen&quot;</strong>.
                 </p>
                 <button
-                    onClick={() => setShowPrompt(false)}
+                    onClick={() => setDismissed(true)}
                     className="mt-4 text-xs font-semibold text-zinc-500 hover:text-zinc-300 transition-colors uppercase tracking-wider"
                 >
                     Dismiss

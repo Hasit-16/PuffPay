@@ -21,6 +21,29 @@ export interface GroupedActivity {
     [date: string]: ActivityItem[];
 }
 
+interface ProfileSummary {
+    id: string;
+    username: string | null;
+    avatar_url: string | null;
+}
+
+interface TransactionWithProfiles {
+    id: string;
+    amount: number | string;
+    description: string | null;
+    status: ActivityItem["status"];
+    created_at: string;
+    payer_id: string | null;
+    borrower_id: string | null;
+    payer: ProfileSummary | ProfileSummary[] | null;
+    borrower: ProfileSummary | ProfileSummary[] | null;
+}
+
+function extractProfile(profile: ProfileSummary | ProfileSummary[] | null): ProfileSummary | null {
+    if (!profile) return null;
+    return Array.isArray(profile) ? (profile[0] ?? null) : profile;
+}
+
 export async function getActivityLog(): Promise<GroupedActivity> {
     const supabase = await createClient();
     const {
@@ -54,7 +77,7 @@ export async function getActivityLog(): Promise<GroupedActivity> {
     const grouped: GroupedActivity = {};
 
     // Process and group
-    transactions.forEach((t) => {
+    (transactions as TransactionWithProfiles[]).forEach((t) => {
         const isPayer = t.payer_id === user.id;
 
         // If I am Payer: I paid money. Money Out.
@@ -64,8 +87,7 @@ export async function getActivityLog(): Promise<GroupedActivity> {
         // The "Other Person" is the one who is NOT me.
         // If I am Payer, other is Borrower.
         // If I am Borrower, other is Payer.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const otherPerson = isPayer ? (t.borrower as any) : (t.payer as any);
+        const otherPerson = extractProfile(isPayer ? t.borrower : t.payer);
 
         if (!otherPerson) return; // Should not happen if data integrity is good
 
@@ -118,45 +140,40 @@ function isSameDay(d1: Date, d2: Date) {
 }
 
 export async function deleteTransaction(transactionId: string) {
-    console.log("Attempting to delete transaction:", transactionId);
     const supabase = await createClient();
     const {
         data: { user },
     } = await supabase.auth.getUser();
 
     if (!user) {
-        console.error("Delete failed: No user");
         throw new Error("Unauthorized");
     }
 
-    // Verify ownership (payer or borrower)
+    // Verify ownership (payer only) and status
     const { data: transaction, error: fetchError } = await supabase
         .from("transactions")
-        .select("payer_id, borrower_id")
+        .select("payer_id, status")
         .eq("id", transactionId)
         .single();
 
     if (fetchError || !transaction) {
-        console.error("Delete failed: Transaction not found or fetch error", fetchError);
         throw new Error("Transaction not found");
     }
 
-    console.log("Transaction found:", transaction);
-    console.log("Current user:", user.id);
-
-    if (transaction.payer_id !== user.id && transaction.borrower_id !== user.id) {
-        console.error("Delete failed: Permission denied");
-        throw new Error("You do not have permission to delete this transaction");
+    if (transaction.payer_id !== user.id) {
+        throw new Error("Only the payer can delete this transaction");
     }
 
-    const { error, count } = await supabase.from("transactions").delete({ count: 'exact' }).eq("id", transactionId);
+    if (transaction.status === 'settled') {
+        throw new Error("Cannot delete a settled transaction");
+    }
+
+    const { error } = await supabase.from("transactions").delete().eq("id", transactionId);
 
     if (error) {
         console.error("Error deleting transaction (DB):", error);
         throw new Error("Failed to delete transaction: " + error.message);
     }
-
-    console.log("Delete successful, rows deleted:", count);
 
     revalidatePath("/activity");
     revalidatePath("/dashboard");

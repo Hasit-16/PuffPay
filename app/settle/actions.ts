@@ -2,23 +2,15 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { sendPushNotification } from "@/lib/notifications";
 
-// ==========================================
-// 🔔 HELPER: SEND PUSH NOTIFICATION 🔔
-// ==========================================
-async function sendNotification(targetUserId: string, title: string, body: string) {
+async function notifyUserSafely(targetUserId: string, title: string, body: string) {
     try {
-        const appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-        await fetch(`${appUrl}/api/notifications/send`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ targetUserId, title, body })
-        });
+        await Promise.allSettled([sendPushNotification(targetUserId, title, body)]);
     } catch (error) {
         console.error("Failed to send push notification:", error);
     }
 }
-// ==========================================
 
 export async function initiateSettlement(transactionId: string) {
     const supabase = await createClient();
@@ -48,7 +40,7 @@ export async function initiateSettlement(transactionId: string) {
     }
 
     // 🔔 NOTIFY THE LENDER: "Someone paid you, please confirm!"
-    await sendNotification(
+    await notifyUserSafely(
         transaction.payer_id,
         "💰 Payment Received!",
         "A friend just paid you. Please confirm it in the app."
@@ -87,7 +79,7 @@ export async function approveSettlement(transactionId: string) {
     }
 
     // 🔔 NOTIFY THE BORROWER: "Your payment was accepted!"
-    await sendNotification(
+    await notifyUserSafely(
         transaction.borrower_id,
         "✅ Payment Confirmed",
         "Your friend confirmed your payment. You're settled up!"
@@ -111,6 +103,7 @@ export async function rejectSettlement(transactionId: string) {
 
     if (fetchError || !transaction) throw new Error("Transaction not found");
     if (transaction.payer_id !== user.id) throw new Error("Only the lender can reject settlement");
+    if (transaction.status !== 'confirming') throw new Error("Transaction is not in confirming state");
 
     const { error } = await supabase
         .from("transactions")
@@ -123,7 +116,7 @@ export async function rejectSettlement(transactionId: string) {
     }
 
     // 🔔 NOTIFY THE BORROWER: "Payment rejected!"
-    await sendNotification(
+    await notifyUserSafely(
         transaction.borrower_id,
         "❌ Payment Rejected",
         "Your friend rejected your settlement request. Please check with them."
@@ -152,7 +145,7 @@ export async function settleAllTransactions(friendId: string) {
     }
 
     // 🔔 NOTIFY THE LENDER
-    await sendNotification(
+    await notifyUserSafely(
         friendId,
         "💰 Payment Received!",
         "A friend just paid off all their pending debts to you. Please confirm!"
@@ -183,7 +176,7 @@ export async function approveAllSettlements(friendId: string) {
     }
 
     // 🔔 NOTIFY THE BORROWER
-    await sendNotification(
+    await notifyUserSafely(
         friendId,
         "✅ Payments Confirmed",
         "Your friend confirmed all your payments. You are completely settled up!"
@@ -213,7 +206,7 @@ export async function rejectAllSettlements(friendId: string) {
     }
 
     // 🔔 NOTIFY THE BORROWER
-    await sendNotification(
+    await notifyUserSafely(
         friendId,
         "❌ Payment Rejected",
         "Your friend rejected your settlement. Please check with them."
@@ -232,13 +225,13 @@ export async function bulkInitiateSettlement(friendId: string) {
 
     const currentUserId = user.id;
 
-    // Update all pending transactions between currentUserId and friendId to 'confirming'
+    // Update only pending transactions where the current user is the borrower and friendId is the payer
     const { error } = await supabase
         .from("transactions")
         .update({ status: 'confirming' })
-        .eq("status", "pending")
-        // Bidirectional filter: checks both (me as payer, friend as borrower) and (friend as payer, me as borrower)
-        .or(`and(payer_id.eq.${currentUserId},borrower_id.eq.${friendId}),and(payer_id.eq.${friendId},borrower_id.eq.${currentUserId})`);
+        .eq("borrower_id", currentUserId)
+        .eq("payer_id", friendId)
+        .eq("status", "pending");
 
     if (error) {
         console.error("Error initiating bulk settlement:", error);
@@ -246,7 +239,7 @@ export async function bulkInitiateSettlement(friendId: string) {
     }
 
     // 🔔 NOTIFY THE LENDER: Send push notification
-    await sendNotification(
+    await notifyUserSafely(
         friendId,
         "💰 Payment Received!",
         "A friend just paid off all pending debts to you. Please confirm!"
@@ -266,13 +259,13 @@ export async function bulkApproveSettlement(friendId: string) {
     const currentUserId = user.id;
     const settledAt = new Date();
 
-    // Update all confirming transactions between currentUserId and friendId to 'settled'
+    // Update only confirming transactions where the current user is the payer and friendId is the borrower
     const { error } = await supabase
         .from("transactions")
         .update({ status: 'settled', settled_at: settledAt.toISOString() })
-        .eq("status", "confirming")
-        // Bidirectional filter: checks both (me as payer, friend as borrower) and (friend as payer, me as borrower)
-        .or(`and(payer_id.eq.${currentUserId},borrower_id.eq.${friendId}),and(payer_id.eq.${friendId},borrower_id.eq.${currentUserId})`);
+        .eq("payer_id", currentUserId)
+        .eq("borrower_id", friendId)
+        .eq("status", "confirming");
 
     if (error) {
         console.error("Error approving bulk settlement:", error);
@@ -280,7 +273,7 @@ export async function bulkApproveSettlement(friendId: string) {
     }
 
     // 🔔 NOTIFY THE BORROWER: Send push notification
-    await sendNotification(
+    await notifyUserSafely(
         friendId,
         "✅ Payments Confirmed",
         "Your friend confirmed all your payments. You are completely settled up!"

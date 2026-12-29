@@ -4,8 +4,8 @@ self.addEventListener('push', function (event) {
 
         const options = {
             body: data.body,
-            icon: '/icon-192x192.png',
-            badge: '/icon-192x192.png',
+            icon: '/icons/android-chrome-192x192.png',
+            badge: '/icons/android-chrome-192x192.png',
             vibrate: [100, 50, 100],
             data: {
                 dateOfArrival: Date.now(),

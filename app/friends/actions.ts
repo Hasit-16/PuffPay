@@ -2,23 +2,36 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { sendPushNotification } from "@/lib/notifications";
 
-// ==========================================
-// 🔔 HELPER: SEND PUSH NOTIFICATION 🔔
-// ==========================================
-async function sendNotification(targetUserId: string, title: string, body: string) {
+async function notifyUserSafely(targetUserId: string, title: string, body: string) {
     try {
-        const appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-        await fetch(`${appUrl}/api/notifications/send`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ targetUserId, title, body })
-        });
+        await Promise.allSettled([sendPushNotification(targetUserId, title, body)]);
     } catch (error) {
         console.error("Failed to send push notification:", error);
     }
 }
-// ==========================================
+
+interface FriendProfileRow {
+    id: string;
+    username: string | null;
+    avatar_url: string | null;
+}
+
+interface FriendshipWithFriendRow {
+    id: string;
+    user_id: string;
+    friend_id: string;
+    is_favorite: boolean | null;
+    created_at: string;
+    friend: FriendProfileRow | FriendProfileRow[] | null;
+}
+
+function escapePostgrestQuery(input: string): string {
+    return input
+        .replace(/[,()]/g, "")
+        .replace(/[\\%_]/g, (char) => `\\${char}`);
+}
 
 export interface UserResult {
     id: string;
@@ -37,11 +50,14 @@ export async function searchUsers(query: string): Promise<UserResult[]> {
 
     if (!user) return [];
 
+    const sanitizedQuery = escapePostgrestQuery(query.trim());
+    if (sanitizedQuery.length === 0) return [];
+
     // 1. Search profiles
     const { data: profiles, error } = await supabase
         .from("profiles")
         .select("id, username, avatar_url")
-        .or(`username.ilike.%${query}%,email.ilike.%${query}%`)
+        .or(`username.ilike.%${sanitizedQuery}%,email.ilike.%${sanitizedQuery}%`)
         .neq("id", user.id) // Exclude self
         .limit(10);
 
@@ -84,7 +100,6 @@ export async function searchUsers(query: string): Promise<UserResult[]> {
 }
 
 export async function sendFriendRequest(targetUserId: string) {
-    console.log("sendFriendRequest called with:", targetUserId);
     try {
         const supabase = await createClient();
         const {
@@ -95,8 +110,6 @@ export async function sendFriendRequest(targetUserId: string) {
             console.error("sendFriendRequest: No user found");
             throw new Error("Unauthorized");
         }
-
-        console.log("sendFriendRequest: Current user:", user.id);
 
         if (user.id === targetUserId) {
             return { error: "Cannot add yourself" };
@@ -117,7 +130,6 @@ export async function sendFriendRequest(targetUserId: string) {
         }
 
         if (existing) {
-            console.log("sendFriendRequest: Friendship already exists:", existing);
             return { error: "Friendship already exists or pending" };
         }
 
@@ -133,13 +145,12 @@ export async function sendFriendRequest(targetUserId: string) {
         }
 
         // 🔔 TRIGGER NOTIFICATION HERE 🔔
-        await sendNotification(
+        await notifyUserSafely(
             targetUserId,
             "👋 New Friend Request",
             "Someone wants to split bills with you on PuffPay!"
         );
 
-        console.log("sendFriendRequest: Success");
         revalidatePath("/friends/add");
         return { success: true };
     } catch (err) {
@@ -149,14 +160,12 @@ export async function sendFriendRequest(targetUserId: string) {
 }
 
 export async function getFriendRequests() {
-    console.log("getFriendRequests: called");
     const supabase = await createClient();
     const {
         data: { user },
     } = await supabase.auth.getUser();
 
     if (!user) {
-        console.log("getFriendRequests: No user");
         return [];
     }
 
@@ -176,8 +185,6 @@ export async function getFriendRequests() {
         return [];
     }
 
-    console.log("getFriendRequests: Data found:", data?.length);
-
     return data.map((item) => ({
         id: item.id, // request id
         sender: item.user,
@@ -186,7 +193,6 @@ export async function getFriendRequests() {
 }
 
 export async function getSentRequests() {
-    console.log("getSentRequests: called");
     const supabase = await createClient();
     const {
         data: { user },
@@ -240,13 +246,16 @@ export async function getMyFriends() {
 
     if (error) return [];
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (data as any[]).map(f => ({
-        ...f.friend,
-        friendship_id: f.id,
-        is_favorite: f.is_favorite,
-        created_at: f.created_at
-    }));
+    return (data as FriendshipWithFriendRow[]).flatMap((f) => {
+        const friendProfile = Array.isArray(f.friend) ? f.friend[0] : f.friend;
+        if (!friendProfile) return [];
+        return [{
+            ...friendProfile,
+            friendship_id: f.id,
+            is_favorite: f.is_favorite,
+            created_at: f.created_at
+        }];
+    });
 }
 
 export async function toggleFavoriteStatus(friendshipId: string, currentStatus: boolean) {
@@ -311,7 +320,7 @@ export async function acceptFriendRequest(requestId: string) {
 
             // 🔔 TRIGGER NOTIFICATION HERE 🔔
             // Only notify if we successfully complete the friendship loop!
-            await sendNotification(
+            await notifyUserSafely(
                 originalSenderId,
                 "🤝 Friend Request Accepted",
                 "Your friend accepted your request. You can now split bills!"

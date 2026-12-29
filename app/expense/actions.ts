@@ -2,7 +2,15 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { sendPushNotification } from "@/lib/notifications";
+
+interface TransactionInsertRow {
+    payer_id: string;
+    borrower_id: string;
+    amount: number;
+    description: string;
+    status: "pending";
+}
 
 export async function createTransaction(formData: FormData) {
     const supabase = await createClient();
@@ -36,8 +44,8 @@ export async function createTransaction(formData: FormData) {
     }
 
     // Validation
-    if (!amount || amount <= 0) {
-        return { error: "Amount must be greater than 0" };
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+        return { error: "Amount must be a finite number between 0 and 1,000,000" };
     }
 
     if (borrowerIds.length === 0) {
@@ -66,29 +74,14 @@ export async function createTransaction(formData: FormData) {
 
     const mode = formData.get("mode") as string; // 'individual' | 'group'
 
-    // Helper to insert
-    const insertTransaction = async (borrowerId: string, debtAmount: number) => {
-        const { error } = await supabase.from("transactions").insert({
-            payer_id: user.id,
-            borrower_id: borrowerId,
-            amount: debtAmount,
-            description: description,
-            status: "pending",
-        });
-        return error;
-    };
-
-    let errorCount = 0;
+    const rows: TransactionInsertRow[] = [];
 
     if (mode === 'group') {
         const splitType = formData.get("split_type") as string; // 'equal' | 'exact'
 
         // Group Split Logic
-        // Borrowers = `borrowerIds` (These are the people checked in the UI)
-        // Does `borrowerIds` include ME? - Yes, usually.
-
         const splitCount = borrowerIds.length;
-        if (splitCount === 0) return { error: "No one to split with" }; // Should be caught above
+        if (splitCount === 0) return { error: "No one to split with" };
 
         // Filter out myself from borrowers (I don't pay myself)
         const others = borrowerIds.filter(id => id !== user.id);
@@ -101,78 +94,100 @@ export async function createTransaction(formData: FormData) {
             const exactAmountsJson = formData.get("exact_amounts") as string;
             let exactAmounts: Record<string, number> = {};
             try {
-                exactAmounts = JSON.parse(exactAmountsJson);
-            } catch (e) {
+                const parsed: unknown = JSON.parse(exactAmountsJson);
+                if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+                    return { error: "Invalid exact amounts data" };
+                }
+                exactAmounts = parsed as Record<string, number>;
+            } catch {
                 return { error: "Invalid exact amounts data" };
             }
 
-            // Validate total (Server side check)
-            // Note: `amount` is Total Bill.
-            // Sum of exactAmounts for ALL included members should be `amount`.
-            // But we only create transactions for OTHERS.
-            // So we iterate `others` and use their exact amount.
-
-            // Optional: Verify sum matches total amount within tolerance?
-            // The client does this, but good to be safe.
-            // let totalExact = Object.values(exactAmounts).reduce((a, b) => a + b, 0);
-            // if (Math.abs(totalExact - amount) > 1) { return { error: "Amounts do not match total" }; }
-
-            for (const borrowerId of others) {
-                const debtAmount = exactAmounts[borrowerId];
-                if (debtAmount > 0) {
-                    const err = await insertTransaction(borrowerId, debtAmount);
-                    if (err) {
-                        console.error("Error inserting transaction for", borrowerId, err);
-                        errorCount++;
-                    }
+            for (const borrowerId of borrowerIds) {
+                const val = exactAmounts[borrowerId];
+                if (typeof val !== "number" || !Number.isFinite(val) || val < 0) {
+                    return { error: "Invalid exact amount for a member" };
                 }
             }
 
+            const totalExact = borrowerIds.reduce((sum, id) => sum + exactAmounts[id], 0);
+            if (Math.abs(totalExact - amount) > 0.01) {
+                return { error: "Amounts do not match total" };
+            }
+
+            for (const borrowerId of others) {
+                const debtAmount = Math.round(exactAmounts[borrowerId] * 100) / 100;
+                if (debtAmount > 0) {
+                    rows.push({
+                        payer_id: user.id,
+                        borrower_id: borrowerId,
+                        amount: debtAmount,
+                        description,
+                        status: "pending",
+                    });
+                }
+            }
         } else {
             // EQUAL SPLIT
-            const splitAmount = amount / splitCount;
+            const splitAmount = Math.round((amount / splitCount) * 100) / 100;
+            if (splitAmount <= 0) {
+                return { error: "Split amount must be greater than 0" };
+            }
 
             for (const borrowerId of others) {
-                const err = await insertTransaction(borrowerId, splitAmount);
-                if (err) {
-                    console.error("Error inserting transaction for", borrowerId, err);
-                    errorCount++;
-                }
+                rows.push({
+                    payer_id: user.id,
+                    borrower_id: borrowerId,
+                    amount: splitAmount,
+                    description,
+                    status: "pending",
+                });
             }
         }
-
     } else {
-        // Individual Mode (Legacy)
-        for (const borrowerId of borrowerIds) {
-            const err = await insertTransaction(borrowerId, amount);
-            if (err) errorCount++;
+        // Individual Mode
+        const otherBorrowers = borrowerIds.filter(id => id !== user.id);
+        if (otherBorrowers.length === 0) {
+            return { error: "You cannot add an expense to yourself" };
         }
-    }
 
-    if (errorCount > 0) {
-        return { error: "Failed to create some transactions" };
-    }
-    try {
-        // 1. Get the exact URL (localhost for testing, Vercel for live)
-        const appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+        const roundedAmount = Math.round(amount * 100) / 100;
+        if (roundedAmount <= 0) {
+            return { error: "Amount must be greater than 0" };
+        }
 
-        // 2. Figure out exactly who needs a notification (skip yourself!)
-        const usersToNotify = mode === 'group'
-            ? borrowerIds.filter(id => id !== user.id)
-            : borrowerIds;
-
-        // 3. Loop through the friends and ping their phones
-        for (const targetId of usersToNotify) {
-            await fetch(`${appUrl}/api/notifications/send`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    targetUserId: targetId,
-                    title: "💸 New PuffPay Expense",
-                    body: `You were added to a new bill: ${description}`
-                })
+        for (const borrowerId of otherBorrowers) {
+            rows.push({
+                payer_id: user.id,
+                borrower_id: borrowerId,
+                amount: roundedAmount,
+                description,
+                status: "pending",
             });
         }
+    }
+
+    if (rows.length === 0) {
+        return { error: "No valid transactions to create" };
+    }
+
+    const { error: insertError } = await supabase.from("transactions").insert(rows);
+    if (insertError) {
+        console.error("Error inserting transactions:", insertError);
+        return { error: "Failed to create transactions" };
+    }
+
+    try {
+        const usersToNotify = rows.map(row => row.borrower_id);
+        await Promise.allSettled(
+            usersToNotify.map(id =>
+                sendPushNotification(
+                    id,
+                    "💸 New PuffPay Expense",
+                    `You were added to a new bill: ${description}`
+                )
+            )
+        );
     } catch (notifError) {
         console.error("Failed to send push notification:", notifError);
         // We catch the error so a failed notification doesn't crash the actual expense creation!

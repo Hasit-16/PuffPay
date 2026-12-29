@@ -2,7 +2,28 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { Friendship, Transaction, Profile } from "@/types";
+import { Transaction } from "@/types";
+
+interface ProfileSummary {
+    id: string;
+    username: string | null;
+    avatar_url: string | null;
+}
+
+interface FriendshipWithProfiles {
+    id: string;
+    user_id: string;
+    friend_id: string;
+    status: string;
+    is_favorite: boolean | null;
+    user: ProfileSummary | ProfileSummary[] | null;
+    friend: ProfileSummary | ProfileSummary[] | null;
+}
+
+function unwrapProfile(profile: ProfileSummary | ProfileSummary[] | null): ProfileSummary | null {
+    if (!profile) return null;
+    return Array.isArray(profile) ? (profile[0] ?? null) : profile;
+}
 
 export interface FriendWithBalance {
     id: string; // The friend's profile ID
@@ -38,7 +59,7 @@ export async function getDashboardData(): Promise<DashboardData | null> {
     const { data: profile } = await supabase.from('profiles').select('username').eq('id', userId).single();
     const username = profile?.username || "User";
 
-    // 2. Fetch Friends (Accepted only)
+    // 2. Fetch Friends (Accepted only, both directions)
     // We need to get the profile of the *other* person in the friendship
     const { data: friendshipsData, error: friendsError } = await supabase
         .from("friendships")
@@ -49,11 +70,12 @@ export async function getDashboardData(): Promise<DashboardData | null> {
       friend_id,
       status,
       is_favorite,
+      user:profiles!friendships_user_id_fkey(id, username, avatar_url),
       friend:profiles!friendships_friend_id_fkey(id, username, avatar_url)
     `
         )
         .eq("status", "accepted")
-        .eq("user_id", userId);
+        .or(`user_id.eq.${userId},friend_id.eq.${userId}`);
 
     if (friendsError) {
         console.error("Error fetching friends:", friendsError);
@@ -128,25 +150,33 @@ export async function getDashboardData(): Promise<DashboardData | null> {
         }
     });
 
-    // 5. Format Friend List
-    // We only fetched WHERE user_id = me, so friend is always the 'friend' relation.
-    const friendList: FriendWithBalance[] = [];
+    // 5. Format Friend List (deduplicated by friend profile ID)
+    const friendMap = new Map<string, FriendWithBalance>();
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (friendshipsData as any[]).forEach((f) => {
-        const otherProfile = f.friend;
+    (friendshipsData as FriendshipWithProfiles[]).forEach((f) => {
+        const isCurrentUserSender = f.user_id === userId;
+        const otherProfile = unwrapProfile(isCurrentUserSender ? f.friend : f.user);
 
-        if (otherProfile) {
-            friendList.push({
-                id: otherProfile.id,
-                name: otherProfile.username || "Unknown",
-                avatar: otherProfile.avatar_url || "",
-                balance: friendBalances.get(otherProfile.id) || 0,
-                is_favorite: f.is_favorite || false,
-                hasPendingApproval: pendingApprovals.has(otherProfile.id)
-            });
+        if (otherProfile && otherProfile.id !== userId) {
+            const existing = friendMap.get(otherProfile.id);
+            const isFavorite = Boolean(f.is_favorite);
+
+            if (!existing) {
+                friendMap.set(otherProfile.id, {
+                    id: otherProfile.id,
+                    name: otherProfile.username || "Unknown",
+                    avatar: otherProfile.avatar_url || "",
+                    balance: friendBalances.get(otherProfile.id) || 0,
+                    is_favorite: isFavorite,
+                    hasPendingApproval: pendingApprovals.has(otherProfile.id)
+                });
+            } else if (isCurrentUserSender && isFavorite) {
+                existing.is_favorite = true;
+            }
         }
     });
+
+    const friendList: FriendWithBalance[] = Array.from(friendMap.values());
 
     return {
         username,

@@ -78,9 +78,10 @@ export async function deactivateAccount() {
         }
 
         return { success: true };
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error("Hard delete cascade error:", error);
-        return { error: error.message || "Failed to cascade delete user data" };
+        const message = error instanceof Error ? error.message : "Failed to cascade delete user data";
+        return { error: message };
     }
 }
 

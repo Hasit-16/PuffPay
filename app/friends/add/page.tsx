@@ -1,11 +1,10 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { Search, UserPlus, Check, X } from "lucide-react";
+import { Search, UserPlus, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Card, CardContent } from "@/components/ui/card";
 import { searchUsers, sendFriendRequest, UserResult } from "@/app/friends/actions";
 import TopBar from "@/components/layout/TopBar";
 import { toast } from "sonner";

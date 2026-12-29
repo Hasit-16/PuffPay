@@ -51,7 +51,7 @@ export default function ActivityItemRow({ item }: { item: ActivityItem }) {
             toast.success("Transaction updated");
             setIsEditOpen(false);
             router.refresh(); // creating a new change
-        } catch (error) {
+        } catch {
             toast.error("Failed to update transaction");
         } finally {
             setIsLoading(false);
@@ -65,7 +65,7 @@ export default function ActivityItemRow({ item }: { item: ActivityItem }) {
             toast.success("Transaction deleted");
             setIsDeleteOpen(false);
             router.refresh(); // creating a new change
-        } catch (error) {
+        } catch {
             toast.error("Failed to delete transaction");
         } finally {
             setIsLoading(false);
@@ -78,7 +78,7 @@ export default function ActivityItemRow({ item }: { item: ActivityItem }) {
             await approveSettlement(id);
             toast.success("Payment confirmed!");
             router.refresh();
-        } catch (error) {
+        } catch {
             toast.error("Failed to confirm payment");
         } finally {
             setIsLoading(false);
@@ -91,7 +91,7 @@ export default function ActivityItemRow({ item }: { item: ActivityItem }) {
             await rejectSettlement(id);
             toast.success("Payment rejected");
             router.refresh();
-        } catch (error) {
+        } catch {
             toast.error("Failed to reject payment");
         } finally {
             setIsLoading(false);
@@ -184,7 +184,7 @@ export default function ActivityItemRow({ item }: { item: ActivityItem }) {
                     <DialogHeader>
                         <DialogTitle>Edit Transaction</DialogTitle>
                         <DialogDescription>
-                            Make changes to this transaction here. Click save when you're done.
+                            Make changes to this transaction here. Click save when you&apos;re done.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 py-4">

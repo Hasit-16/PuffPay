@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, Suspense } from "react";
+import Image from "next/image";
 import { login, signup } from "./actions";
 import { User, Mail, Lock, Loader2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -31,10 +32,13 @@ function LoginForm() {
             {/* Header */}
             <div className="p-6 text-center border-b border-white/10 flex flex-col items-center">
                 <div className="flex items-center justify-center mb-6">
-                    <img
+                    <Image
                         src="/logo-transparent.png"
                         alt="PuffPay Logo"
+                        width={220}
+                        height={64}
                         className="h-16 w-auto object-contain drop-shadow-md"
+                        priority
                     />
                 </div>
                 <h2 className="text-xl font-bold text-white mb-2">Login to PuffPay</h2>

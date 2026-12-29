@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 
 import {
     Select,
@@ -18,17 +18,19 @@ interface DashboardControlsProps {
     setSortOption: (value: string) => void;
 }
 
+const emptySubscribe = () => () => {};
+
 export default function DashboardControls({
     hideFavorites,
     setHideFavorites,
     sortOption,
     setSortOption,
 }: DashboardControlsProps) {
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+    const mounted = useSyncExternalStore(
+        emptySubscribe,
+        () => true,
+        () => false
+    );
 
     if (!mounted) {
         return (

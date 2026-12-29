@@ -30,7 +30,15 @@ export async function getMyGroups() {
     // However, Supabase typings can be tricky.
     // Let's assume groups is a single object here securely.
 
-    return groupMembers.map((m: any) => m.groups).filter(Boolean);
+    interface GroupSummary {
+        id: string;
+        name: string;
+        created_by: string;
+    }
+
+    return groupMembers.flatMap((m) =>
+        Array.isArray(m.groups) ? m.groups : m.groups ? [m.groups] : []
+    ) as GroupSummary[];
 }
 
 export async function getGroupMembers(groupId: string) {

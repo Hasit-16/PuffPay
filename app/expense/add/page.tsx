@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Check, X, Users, User, Plus } from "lucide-react";
+import { ArrowLeft, Save, Check, Users, User, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -56,8 +56,8 @@ export default function AddExpensePage() {
     useEffect(() => {
         // Parallel fetch
         Promise.all([getMyFriends(), getMyGroups()]).then(([friendsData, groupsData]) => {
-            setFriends(friendsData as any);
-            setGroups(groupsData as any);
+            setFriends(friendsData as Friend[]);
+            setGroups(groupsData as Group[]);
             setLoading(false);
         });
 
@@ -70,7 +70,7 @@ export default function AddExpensePage() {
     // When group changes, fetch members
     useEffect(() => {
         if (mode === "group" && selectedGroupId) {
-            getGroupMembers(selectedGroupId).then((members: any) => {
+            getGroupMembers(selectedGroupId).then((members: Friend[]) => {
                 setSelectedGroupMembers(members);
                 // Default include everyone
                 setIncludedUserIds(members.map((m: Friend) => m.id));
@@ -382,7 +382,7 @@ export default function AddExpensePage() {
                                                 Splitting ₹{parsedAmount.toLocaleString()} between {splitCount} people
                                             </p>
                                             <p className="text-green-400 font-medium text-xs mt-1">
-                                                Since you paid, you'll be owed ₹{splitAmount} from each.
+                                                Since you paid, you&apos;ll be owed ₹{splitAmount} from each.
                                             </p>
                                         </div>
                                     ) : null}

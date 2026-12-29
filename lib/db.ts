@@ -38,5 +38,6 @@ export async function getFriends(userId: string): Promise<Friendship[]> {
 export async function getBalance(userId: string): Promise<number> {
     // Placeholder: In future, this will sum up (owed_to_me - i_owe)
     // For now, returning 0 as requested
+    void userId;
     return 0;
 }

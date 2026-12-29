@@ -5,7 +5,6 @@ import { getGroupMembers } from "@/app/groups/list_actions";
 import { getMyFriends } from "@/app/friends/actions";
 import TopBar from "@/components/layout/TopBar";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 
 export default async function GroupDetailsPage({ params }: { params: Promise<{ id: string }> }) {

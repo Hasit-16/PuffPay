@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Agentation } from "agentation";
 
-export default function AgentationProvider() {
-    const [mounted, setMounted] = useState(false);
+const emptySubscribe = () => () => {};
 
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+export default function AgentationProvider() {
+    const mounted = useSyncExternalStore(
+        emptySubscribe,
+        () => true,
+        () => false
+    );
 
     if (!mounted || process.env.NODE_ENV !== "development") {
         return null;

@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -14,7 +13,6 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    DialogTrigger,
 } from "@/components/ui/dialog";
 import {
     AlertDialog,
@@ -34,10 +32,9 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { Edit2, Trash2, UserPlus, Users, ArrowLeft, Loader2 } from "lucide-react";
+import { Edit2, Trash2, UserPlus, Users, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { updateGroupName, deleteGroup, removeGroupMember, addGroupMember } from "@/app/groups/actions";
-import Link from "next/link";
 
 
 type Group = {
@@ -210,7 +207,7 @@ export default function GroupDetailsClient({ group, members, currentUserId, avai
                             <AlertDialogHeader>
                                 <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                                 <AlertDialogDescription>
-                                    This action cannot be undone. This will permanently delete the group "{group.name}" and remove all member associations.
+                                    This action cannot be undone. This will permanently delete the group &quot;{group.name}&quot; and remove all member associations.
                                     <br /><br />
                                     <strong>Note:</strong> Past expenses split with this group will remain intact in your transaction history.
                                 </AlertDialogDescription>
